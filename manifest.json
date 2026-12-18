@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "herremig.close-guard",
   "name": "Close Guard",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "herremig",
   "license": "MIT",
-  "description": "Asks before Super + W closes a window, so a stray key press doesn't lose your work.",
+  "description": "Asks before Super + W or Super + Q closes a window, so a stray key press doesn't lose your work.",
   "kinds": [
     "overlay"
   ],

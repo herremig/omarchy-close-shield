@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import assert from "node:assert/strict"
 const src = readFileSync(new URL("../Model.js", import.meta.url), "utf8").replace(".pragma library", "")
-const M = new Function(src + "; return { windowName, normalizedAddress, closeDispatch, labels, appName }")()
+const M = new Function(src + "; return { windowName, normalizedAddress, closeDispatch, labels, appName, summonKey }")()
 
 assert.equal(M.windowName("  My\n doc ", "app"), "My doc")
 assert.equal(M.windowName("", "firefox"), "firefox")
@@ -21,4 +21,11 @@ assert.deepEqual(M.labels("claude", "", "org.omarchy.agent"), { app: "Agent", ti
 assert.equal(M.appName("Alacritty"), "Alacritty")
 assert.equal(M.appName("closeguard-test"), "Closeguard test")
 assert.equal(M.appName(""), "")
+assert.equal(M.summonKey('{"key":"Q"}'), "Q")
+assert.equal(M.summonKey('{"key":"q"}'), "Q")
+assert.equal(M.summonKey("{}"), "W")
+assert.equal(M.summonKey(""), "W")
+assert.equal(M.summonKey("not json"), "W")
+assert.equal(M.summonKey('{"key":"Q; rm"}'), "W")
+assert.equal(M.summonKey({ key: "Q" }), "Q")
 console.log("ok")

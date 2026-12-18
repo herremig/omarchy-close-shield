@@ -7,8 +7,8 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// Stands between Super + W and the focused window: the key opens this
-// question instead of closing the window. Pressing Super + W a second time
+// Stands between Super + W (or Super + Q) and the focused window: the key
+// opens this question instead of closing the window. Pressing either key again
 // (the bind summons this overlay again while it is open), or choosing Close,
 // closes the window; Escape, a click outside or Keep open leaves it be.
 // Keep open is selected first, so an Enter typed by reflex after a stray
@@ -27,6 +27,8 @@ Item {
   property string appName: ""
   property string windowTitle: ""
   property string iconSource: ""
+  // The guarded key that opened the question, shown in the hint.
+  property string summonKey: "W"
   // 0 is Keep open, 1 is Close.
   property int selectedIndex: 0
 
@@ -66,7 +68,7 @@ Item {
   }
 
   function open(payloadJson) {
-    // A second Super + W while the question is up is the answer.
+    // A second Super + W or Super + Q while the question is up is the answer.
     if (root.opened) {
       root.confirm()
       return
@@ -87,6 +89,7 @@ Item {
     root.appName = label.app
     root.windowTitle = label.title
     root.iconSource = root.iconFor(entry, appId)
+    root.summonKey = Model.summonKey(payloadJson)
     root.selectedIndex = 0
     root.opened = true
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
@@ -360,7 +363,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Style.space(6)
 
-            Hint { key: "Super W"; action: strings.t("hintClose") }
+            Hint { key: "Super " + root.summonKey; action: strings.t("hintClose") }
             Hint { key: "Esc"; action: strings.t("hintKeep") }
           }
 

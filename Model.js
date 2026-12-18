@@ -45,3 +45,17 @@ function appName(appId) {
   if (!id) return ""
   return windowName(id.charAt(0).toUpperCase() + id.slice(1), "")
 }
+
+// The guarded key that summoned the question, from the summon's payload
+// ('{"key":"Q"}'); a single letter, "W" when none or anything else is given.
+function summonKey(payloadJson) {
+  var key = ""
+  try {
+    var payload = typeof payloadJson === "string" ? JSON.parse(payloadJson || "{}") : payloadJson
+    key = payload && payload.key ? String(payload.key) : ""
+  } catch (e) {
+    key = ""
+  }
+  key = key.trim().toUpperCase()
+  return /^[A-Z]$/.test(key) ? key : "W"
+}
