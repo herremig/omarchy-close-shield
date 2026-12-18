@@ -1,0 +1,7 @@
+{
+  "question": "Close %1?",
+  "questionUnnamed": "Close this window?",
+  "cancel": "Keep open",
+  "confirm": "Close",
+  "hint": "Super + W again or Close to close it, Esc to keep it"
+}
