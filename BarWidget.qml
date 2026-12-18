@@ -1,4 +1,5 @@
 import Quickshell
+import Quickshell.Io
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
@@ -23,6 +24,15 @@ BarWidget {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   SkipList { id: skipList }
+
+  // `omarchy-shell close-shield toggle` (or open, close) shows the list from a
+  // key binding as well as from a click.
+  IpcHandler {
+    target: "close-shield"
+    function toggle(): void { root.popupOpen = !root.popupOpen }
+    function open(): void { root.popupOpen = true }
+    function close(): void { root.popupOpen = false }
+  }
 
   function iconFor(entry, appId) {
     var candidates = [entry ? entry.icon : "", appId, String(appId || "").toLowerCase()]
