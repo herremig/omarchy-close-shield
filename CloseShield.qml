@@ -1,4 +1,5 @@
 import Quickshell
+import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick
@@ -14,6 +15,12 @@ import "Model.js" as Model
 // Keep open is selected first, so an Enter typed by reflex after a stray
 // press keeps the window.
 //
+// A third choice closes the window and adds its app to the skip list
+// (SkipList.qml); windows of a skipped app close at once, without the card.
+// The card opens on the window's monitor and says what else goes with the
+// window: the programs running in a terminal, or how many of the app's other
+// windows stay open.
+//
 // It opens on a key press and goes on the next, so it appears and goes
 // without animating; only the buttons ease between states.
 Item {
@@ -27,10 +34,16 @@ Item {
   property string appName: ""
   property string windowTitle: ""
   property string iconSource: ""
+  property string appId: ""
+  // What else closing the window takes with it (Model.closeImpact).
+  property int otherWindows: 0
+  property var commands: []
+  property int moreCommands: 0
   // The guarded key that opened the question, shown in the hint.
   property string summonKey: "W"
-  // 0 is Keep open, 1 is Close.
+  // 0 is Keep open, 1 is Close, 2 is Close and don't ask again.
   property int selectedIndex: 0
+  readonly property int choiceCount: 3
 
   readonly property color background: Commons.Color.menu.background
   readonly property color foreground: Commons.Color.menu.text
@@ -40,6 +53,8 @@ Item {
   readonly property string fontFamily: Style.font.family
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  SkipList { id: skipList }
 
   function iconFor(entry, appId) {
     var candidates = [entry ? entry.icon : "", appId, String(appId || "").toLowerCase()]
@@ -82,10 +97,32 @@ Item {
     }
 
     var appId = window.wayland ? String(window.wayland.appId || "") : ""
+
+    // An app on the skip list closes without asking.
+    if (skipList.has(appId)) {
+      root.dismiss()
+      Hyprland.dispatch(Model.closeDispatch(address))
+      return
+    }
+
+    // The card opens on the focused monitor; make that the window's own.
+    var monitor = window.monitor || (window.workspace ? window.workspace.monitor : null)
+    var focused = Hyprland.focusedMonitor
+    if (monitor && focused && monitor.name !== focused.name) {
+      var focusDispatch = Model.focusMonitorDispatch(monitor.name)
+      if (focusDispatch) Hyprland.dispatch(focusDispatch)
+    }
+
     var entry = appId ? DesktopEntries.heuristicLookup(appId) : null
     var label = Model.labels(window.title, entry ? entry.name : "", appId)
 
+    root.appId = appId
+    root.otherWindows = 0
+    root.commands = []
+    root.moreCommands = 0
     root.address = address
+    root.findImpact(address)
+
     root.appName = label.app
     root.windowTitle = label.title
     root.iconSource = root.iconFor(entry, appId)
@@ -116,9 +153,60 @@ Item {
     if (dispatch) Hyprland.dispatch(dispatch)
   }
 
+  function confirmAndSkip() {
+    skipList.add(root.appId)
+    root.confirm()
+  }
+
   function choose(index) {
-    if (index === 1) root.confirm()
+    if (index === 2) root.confirmAndSkip()
+    else if (index === 1) root.confirm()
     else root.dismiss()
+  }
+
+  function step(delta) {
+    root.selectedIndex = (root.selectedIndex + delta + root.choiceCount) % root.choiceCount
+  }
+
+  // What else goes with the window: read the window list, then the process
+  // table, and work it out in Model.closeImpact. Both commands are fixed;
+  // nothing from a window reaches a command line.
+  property string impactFor: ""
+  property string clientsJson: ""
+
+  function findImpact(address) {
+    clientsProc.running = false
+    psProc.running = false
+    root.clientsJson = ""
+    root.impactFor = address
+    if (address) clientsProc.running = true
+  }
+
+  Process {
+    id: clientsProc
+    command: ["hyprctl", "clients", "-j"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        root.clientsJson = text
+        psProc.running = true
+      }
+    }
+  }
+
+  Process {
+    id: psProc
+    command: ["ps", "-eo", "pid=,ppid=,args="]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        if (!root.opened || root.impactFor !== root.address) return
+        var impact = Model.closeImpact(root.clientsJson, text, root.address)
+        root.otherWindows = impact.otherWindows
+        root.commands = impact.commands
+        root.moreCommands = impact.moreCommands
+      }
+    }
   }
 
   // The window may close on its own while the question is up.
@@ -230,10 +318,14 @@ Item {
           root.dismiss()
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
           root.choose(root.selectedIndex)
-        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right
-                   || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
-                   || event.text === "h" || event.text === "l") {
-          root.selectedIndex = root.selectedIndex === 0 ? 1 : 0
+        } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Tab
+                   || event.key === Qt.Key_Down || event.text === "l" || event.text === "j") {
+          root.step(1)
+        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Backtab
+                   || event.key === Qt.Key_Up || event.text === "h" || event.text === "k") {
+          root.step(-1)
+        } else if (event.text === "a" || event.text === "A") {
+          root.confirmAndSkip()
         }
         // Everything else typed while the question is up goes nowhere,
         // rather than into a window behind it.
@@ -347,6 +439,71 @@ Item {
           }
         }
 
+        // What else goes with the window.
+        Flow {
+          id: impact
+          width: parent.width
+          spacing: Style.space(6)
+          visible: root.commands.length > 0 || root.otherWindows > 0
+
+          Text {
+            visible: root.commands.length > 0
+            height: Style.space(22)
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: strings.t("alsoStops")
+            color: root.danger
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            font.bold: true
+          }
+
+          Repeater {
+            model: root.commands
+            delegate: Rectangle {
+              required property string modelData
+              height: Style.space(22)
+              width: commandText.implicitWidth + Style.space(14)
+              radius: Math.min(Style.cornerRadius, Style.space(4))
+              color: Util.alpha(root.danger, 0.12)
+              border.width: Style.normalBorderWidth
+              border.color: Util.alpha(root.danger, 0.4)
+
+              Text {
+                id: commandText
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: parent.modelData
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+            }
+          }
+
+          Text {
+            visible: root.moreCommands > 0
+            height: Style.space(22)
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: strings.tn("moreCommands", root.moreCommands).arg(Commons.I18n.formatNumber(root.moreCommands))
+            color: root.muted
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+
+          Text {
+            visible: root.commands.length === 0 && root.otherWindows > 0
+            width: impact.width
+            textFormat: Text.PlainText
+            text: strings.tn("otherWindows", root.otherWindows).arg(Commons.I18n.formatNumber(root.otherWindows))
+            color: root.muted
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.Wrap
+          }
+        }
+
         Rectangle {
           width: parent.width
           height: Math.max(1, Style.normalBorderWidth)
@@ -375,6 +532,52 @@ Item {
 
             ChoiceButton { index: 0; label: strings.t("cancel") }
             ChoiceButton { index: 1; label: strings.t("confirm"); destructive: true }
+          }
+        }
+
+        // Close, and add the app to the skip list.
+        Rectangle {
+          id: skipChoice
+          readonly property bool selected: root.selectedIndex === 2
+          width: parent.width
+          height: Style.space(34)
+          radius: Style.cornerRadius
+          color: selected ? Util.alpha(root.danger, 0.14) : "transparent"
+          border.width: Style.normalBorderWidth
+          border.color: selected ? root.danger : Util.alpha(root.foreground, 0.12)
+
+          Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+          Behavior on border.color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+
+          Row {
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(10)
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(10)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(10)
+
+            Keycap { id: skipKey; label: "A"; anchors.verticalCenter: parent.verticalCenter }
+
+            Text {
+              width: parent.width - skipKey.width - parent.spacing
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: strings.t("skip").arg(root.appName || strings.t("unnamed"))
+              color: skipChoice.selected ? root.foreground : root.muted
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              font.bold: skipChoice.selected
+              elide: Text.ElideRight
+            }
+          }
+
+          MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onEntered: root.selectedIndex = 2
+            onClicked: root.choose(2)
           }
         }
       }

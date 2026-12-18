@@ -2,14 +2,24 @@
   "schemaVersion": 1,
   "id": "herremig.close-shield",
   "name": "Close Shield",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "author": "herremig",
   "license": "MIT",
-  "description": "Asks before Super + W or Super + Q closes a window, so a stray key press doesn't lose your work.",
+  "description": "Asks before Super + W or Super + Q closes a window, so a stray key press doesn't lose your work. Apps you trust can skip the question.",
   "kinds": [
-    "overlay"
+    "overlay",
+    "bar-widget"
   ],
   "entryPoints": {
-    "overlay": "CloseShield.qml"
-  }
+    "overlay": "CloseShield.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Close Shield",
+    "description": "Lists the apps that close without asking, and lets you make them ask again.",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  },
+  "repository": "https://github.com/herremig/omarchy-close-shield"
 }

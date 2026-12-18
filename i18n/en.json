@@ -4,5 +4,24 @@
   "cancel": "Keep open",
   "confirm": "Close",
   "hintClose": "close",
-  "hintKeep": "keep"
+  "hintKeep": "keep",
+  "skip": "Close, and don't ask again for %1",
+  "alsoStops": "Also stops",
+  "moreCommands": {
+    "one": "+%1 more",
+    "other": "+%1 more"
+  },
+  "otherWindows": {
+    "one": "%1 other window of this app stays open",
+    "other": "%1 other windows of this app stay open"
+  },
+  "barName": "Close Shield",
+  "listTitle": "Close without asking",
+  "listCount": {
+    "one": "%1 app closes at once on Super + W or Super + Q",
+    "other": "%1 apps close at once on Super + W or Super + Q"
+  },
+  "listEmpty": "Every app asks before it closes. Press A on the close card to stop an app asking.",
+  "askAgain": "Ask again",
+  "about": "Asks before Super + W or Super + Q closes a window, so a stray key press doesn't lose your work. Press the key again to close it. Apps listed below close at once, without asking."
 }
