@@ -50,6 +50,15 @@ key binding.
 The card opens on the window's monitor. If focus is on another monitor, it
 moves to the window's monitor first.
 
+## Requirements
+
+Omarchy with shell plugin support (Quickshell) on Hyprland. The plugin runs
+`hyprctl clients -j` and `ps` to work out what else would close, and `mkdir`,
+`mktemp` and `mv` to save the list of apps; all ship with Omarchy. It makes no
+network requests and writes only its own list in
+`~/.local/state/omarchy/close-shield/`. It doesn't change your key bindings:
+you add the two lines below yourself.
+
 ## Install
 
 ```sh
