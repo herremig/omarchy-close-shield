@@ -1,5 +1,6 @@
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Wayland
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
@@ -12,6 +13,9 @@ import "Model.js" as Model
 // closes the window; Escape, a click outside or Keep open leaves it be.
 // Keep open is selected first, so an Enter typed by reflex after a stray
 // press keeps the window.
+//
+// It opens on a key press and goes on the next, so it appears and goes
+// without animating; only the buttons ease between states.
 Item {
   id: root
 
@@ -20,9 +24,46 @@ Item {
 
   property bool opened: false
   property string address: ""
-  property string windowName: ""
+  property string appName: ""
+  property string windowTitle: ""
+  property string iconSource: ""
+  // 0 is Keep open, 1 is Close.
+  property int selectedIndex: 0
+
+  readonly property color background: Commons.Color.menu.background
+  readonly property color foreground: Commons.Color.menu.text
+  readonly property color muted: Util.alpha(root.foreground, 0.6)
+  readonly property color danger: Commons.Color.urgent
+  readonly property color scrim: Commons.Color.menu.scrim
+  readonly property string fontFamily: Style.font.family
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  function iconFor(entry, appId) {
+    var candidates = [entry ? entry.icon : "", appId, String(appId || "").toLowerCase()]
+    for (var i = 0; i < candidates.length; i++) {
+      if (!candidates[i]) continue
+      var themed = Quickshell.iconPath(candidates[i], true)
+      if (themed.length > 0) return themed
+    }
+    return ""
+  }
+
+  // Hyprland.activeToplevel is only learned from a focus event, so right after
+  // the shell (re)starts it is empty until focus moves. The Wayland toplevel
+  // manager knows the active window from the start; find its Hyprland twin.
+  function focusedWindow() {
+    if (Hyprland.activeToplevel) return Hyprland.activeToplevel
+    var active = ToplevelManager.activeToplevel
+    var list = Hyprland.toplevels ? Hyprland.toplevels.values : []
+    for (var i = 0; i < list.length; i++) {
+      if (active && list[i].wayland === active) return list[i]
+    }
+    for (var j = 0; j < list.length; j++) {
+      if (list[j].activated) return list[j]
+    }
+    return null
+  }
 
   function open(payloadJson) {
     // A second Super + W while the question is up is the answer.
@@ -31,17 +72,22 @@ Item {
       return
     }
 
-    var window = Hyprland.activeToplevel
+    var window = root.focusedWindow()
     var address = window ? Model.normalizedAddress(window.address) : ""
     if (!address) {
       root.dismiss()
       return
     }
 
-    var appId = window.wayland ? window.wayland.appId : ""
+    var appId = window.wayland ? String(window.wayland.appId || "") : ""
+    var entry = appId ? DesktopEntries.heuristicLookup(appId) : null
+    var label = Model.labels(window.title, entry ? entry.name : "", appId)
+
     root.address = address
-    root.windowName = Model.windowName(window.title, appId)
-    dialog.selectedIndex = 0
+    root.appName = label.app
+    root.windowTitle = label.title
+    root.iconSource = root.iconFor(entry, appId)
+    root.selectedIndex = 0
     root.opened = true
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -67,6 +113,11 @@ Item {
     if (dispatch) Hyprland.dispatch(dispatch)
   }
 
+  function choose(index) {
+    if (index === 1) root.confirm()
+    else root.dismiss()
+  }
+
   // The window may close on its own while the question is up.
   Connections {
     target: Hyprland
@@ -76,9 +127,94 @@ Item {
     }
   }
 
+  component Keycap: Rectangle {
+    property alias label: capText.text
+    implicitWidth: Math.max(implicitHeight, capText.implicitWidth + Style.space(10))
+    implicitHeight: capText.implicitHeight + Style.space(4)
+    radius: Math.min(Style.cornerRadius, Style.space(3))
+    color: Util.alpha(root.foreground, 0.06)
+    border.width: Style.normalBorderWidth
+    border.color: Util.alpha(root.foreground, 0.22)
+
+    Text {
+      id: capText
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
+
+  component Hint: Row {
+    property string key: ""
+    property string action: ""
+    spacing: Style.space(6)
+
+    Keycap { label: parent.key; anchors.verticalCenter: parent.verticalCenter }
+    Text {
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: parent.action
+      color: root.muted
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
+
+  component ChoiceButton: Rectangle {
+    id: choice
+    required property int index
+    property string label: ""
+    property bool destructive: false
+    readonly property bool selected: root.selectedIndex === index
+    readonly property color tone: destructive ? root.danger : root.foreground
+
+    implicitWidth: Math.max(Style.space(96), choiceText.implicitWidth + Style.space(28))
+    implicitHeight: Style.space(34)
+    radius: Style.cornerRadius
+    color: selected
+      ? (destructive ? Util.alpha(root.danger, 0.9) : Util.alpha(root.foreground, 0.1))
+      : "transparent"
+    border.width: Style.normalBorderWidth
+    border.color: selected ? choice.tone : Util.alpha(choice.tone, 0.35)
+
+    Behavior on color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+
+    Text {
+      id: choiceText
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: choice.label
+      color: choice.selected && choice.destructive ? root.background : choice.tone
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+      font.bold: choice.selected
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onEntered: root.selectedIndex = choice.index
+      onClicked: root.choose(choice.index)
+    }
+  }
+
   OverlayWindow {
     id: overlay
     shown: root.opened
+
+    Rectangle {
+      anchors.fill: parent
+      color: root.scrim
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      onClicked: root.dismiss()
+    }
 
     Item {
       id: keyCatcher
@@ -87,36 +223,157 @@ Item {
 
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
-        dialog.handleKey(event)
+        if (event.key === Qt.Key_Escape) {
+          root.dismiss()
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+          root.choose(root.selectedIndex)
+        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right
+                   || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab
+                   || event.text === "h" || event.text === "l") {
+          root.selectedIndex = root.selectedIndex === 0 ? 1 : 0
+        }
         // Everything else typed while the question is up goes nowhere,
         // rather than into a window behind it.
         event.accepted = true
       }
+    }
 
-      ConfirmDialog {
-        id: dialog
-        anchors.fill: parent
-        opened: root.opened
-        message: root.windowName
-          ? strings.t("question").arg(root.windowName)
-          : strings.t("questionUnnamed")
-        cancelText: strings.t("cancel")
-        confirmText: strings.t("confirm")
-        selectedIndex: 0
-        onCanceled: root.dismiss()
-        onConfirmed: root.confirm()
+    Rectangle {
+      id: card
+      anchors.centerIn: parent
+      width: Math.min(parent.width - Style.space(48), Style.space(440))
+      height: body.implicitHeight + Style.space(24) * 2
+      radius: Style.cornerRadius
+      color: root.background
+      border.width: Math.max(1, Style.normalBorderWidth)
+      border.color: Util.alpha(root.danger, 0.7)
+
+      // Clicks on the card stay on the card.
+      MouseArea { anchors.fill: parent }
+
+      // A strip of the warning colour along the top edge.
+      Rectangle {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: card.border.width
+        height: Style.space(3)
+        color: root.danger
       }
 
-      Text {
-        textFormat: Text.PlainText
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.verticalCenter
-        anchors.topMargin: Style.space(90)
-        text: strings.t("hint")
-        color: Commons.Color.foreground
-        opacity: 0.6
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
+      Column {
+        id: body
+        anchors.fill: parent
+        anchors.margins: Style.space(24)
+        spacing: Style.space(18)
+
+        Row {
+          id: header
+          width: parent.width
+          spacing: Style.space(16)
+
+          Item {
+            id: iconSlot
+            width: Style.space(48)
+            height: Style.space(48)
+            anchors.verticalCenter: parent.verticalCenter
+
+            Image {
+              id: appIcon
+              anchors.fill: parent
+              source: root.iconSource
+              sourceSize.width: width * 2
+              sourceSize.height: height * 2
+              fillMode: Image.PreserveAspectFit
+              asynchronous: true
+              smooth: true
+              visible: status === Image.Ready
+            }
+
+            Text {
+              anchors.centerIn: parent
+              visible: !appIcon.visible
+              textFormat: Text.PlainText
+              text: "󰣆"
+              color: root.muted
+              font.family: root.fontFamily
+              font.pixelSize: Style.space(40)
+            }
+          }
+
+          Column {
+            width: header.width - iconSlot.width - header.spacing
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(4)
+
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: strings.t("eyebrow")
+              color: root.danger
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              font.bold: true
+              font.capitalization: Font.AllUppercase
+              font.letterSpacing: Style.space(1)
+            }
+
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: root.appName || strings.t("unnamed")
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.heading
+              font.bold: true
+              elide: Text.ElideRight
+            }
+
+            Text {
+              width: parent.width
+              visible: text !== ""
+              textFormat: Text.PlainText
+              text: root.windowTitle
+              color: root.muted
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              wrapMode: Text.Wrap
+              maximumLineCount: 2
+              elide: Text.ElideRight
+            }
+          }
+        }
+
+        Rectangle {
+          width: parent.width
+          height: Math.max(1, Style.normalBorderWidth)
+          color: Util.alpha(root.foreground, 0.1)
+        }
+
+        Item {
+          width: parent.width
+          height: Math.max(hints.implicitHeight, buttons.implicitHeight)
+
+          Column {
+            id: hints
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(6)
+
+            Hint { key: "Super W"; action: strings.t("hintClose") }
+            Hint { key: "Esc"; action: strings.t("hintKeep") }
+          }
+
+          Row {
+            id: buttons
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(10)
+
+            ChoiceButton { index: 0; label: strings.t("cancel") }
+            ChoiceButton { index: 1; label: strings.t("confirm"); destructive: true }
+          }
+        }
       }
     }
   }

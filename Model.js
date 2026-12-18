@@ -25,3 +25,23 @@ function closeDispatch(address) {
   if (!value) return ""
   return "hl.dsp.window.close({ window = \"address:" + value + "\" })"
 }
+
+// What the card shows: the app's name as the heading, and the window's title
+// under it unless it only repeats the name.
+function labels(title, entryName, appId) {
+  var app = windowName(entryName, "") || appName(appId)
+  var shownTitle = windowName(title, "")
+  if (shownTitle && app && shownTitle.toLowerCase() === app.toLowerCase()) shownTitle = ""
+  if (!app) { app = shownTitle; shownTitle = "" }
+  return { app: app, title: shownTitle }
+}
+
+// A readable name from a bare app id: "org.omarchy.agent" -> "Agent",
+// "chrome-gmail.com__-Default" stays as it is apart from its case.
+function appName(appId) {
+  var id = String(appId || "").trim()
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+){2,}$/i.test(id)) id = id.slice(id.lastIndexOf(".") + 1)
+  id = id.replace(/[-_]+/g, " ").trim()
+  if (!id) return ""
+  return windowName(id.charAt(0).toUpperCase() + id.slice(1), "")
+}
