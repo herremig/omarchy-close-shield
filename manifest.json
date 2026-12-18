@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "id": "herremig.close-guard",
-  "name": "Close Guard",
+  "id": "herremig.close-shield",
+  "name": "Close Shield",
   "version": "1.2.0",
   "author": "herremig",
   "license": "MIT",
@@ -10,6 +10,6 @@
     "overlay"
   ],
   "entryPoints": {
-    "overlay": "CloseGuard.qml"
+    "overlay": "CloseShield.qml"
   }
 }

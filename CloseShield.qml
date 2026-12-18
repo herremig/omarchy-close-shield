@@ -102,7 +102,7 @@ Item {
   function dismiss() {
     root.opened = false
     if (root.shell && typeof root.shell.hide === "function")
-      root.shell.hide((root.manifest && root.manifest.id) || "herremig.close-guard")
+      root.shell.hide((root.manifest && root.manifest.id) || "herremig.close-shield")
   }
 
   function toggle() {
